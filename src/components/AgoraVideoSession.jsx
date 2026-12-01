@@ -1037,24 +1037,39 @@ Your App ID (${appId}) is configured correctly. The issue is that App Certificat
       return;
     }
     try {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+        setControlNotice('Screen sharing is not supported on this mobile/tablet browser. Please use a desktop browser.');
+        setTimeout(() => setControlNotice(null), 5000);
+        return;
+      }
+
       const AgoraRTCModule = await import('agora-rtc-sdk-ng');
       const AgoraRTC = AgoraRTCModule.default;
-      const screenTrack = await AgoraRTC.createScreenVideoTrack();
+      const screenResult = await AgoraRTC.createScreenVideoTrack();
+      const screenTrack = Array.isArray(screenResult) ? screenResult[0] : screenResult;
 
       const currentClient = clientRef.current || client;
-      if (!currentClient) return;
+      if (!currentClient || !screenTrack) return;
 
-      // Keep camera track alive (unpublish + disable) so stopping screen share doesn't re-prompt permission
+      // Keep camera track alive (safely unpublish + disable) so stopping screen share doesn't re-prompt permission
       const camTrack = cameraTrackRef.current || localVideoTrack;
-      if (camTrack) {
-        await currentClient.unpublish(camTrack);
-        await camTrack.setEnabled(false);
+      if (camTrack && camTrack !== screenTrack) {
+        try {
+          if (currentClient.localTracks?.includes(camTrack)) {
+            await currentClient.unpublish(camTrack);
+          }
+        } catch (unpubErr) {
+          console.warn('Could not unpublish camera track before screen share:', unpubErr);
+        }
+        try {
+          await camTrack.setEnabled(false);
+        } catch (e) {}
       }
 
       await currentClient.publish(screenTrack);
       screenTrackRef.current = screenTrack;
       if (localVideoRef.current) {
-        screenTrack.play(localVideoRef.current, { mirror: false });
+        Promise.resolve(screenTrack.play(localVideoRef.current, { mirror: false })).catch(() => {});
       }
 
       setLocalVideoTrack(screenTrack);
