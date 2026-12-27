@@ -8,15 +8,39 @@ import {
   Clock, 
   CheckCircle,
   Calendar,
-  Video
+  Video,
+  FileText,
+  Download,
+  Eye,
+  Image as ImageIcon,
+  Presentation,
+  File
 } from 'lucide-react';
-import { useCourseDetails, useCourseSessions } from '../hooks/useStudentAPI';
+import { useCourseDetails, useCourseSessions, useCourseMaterials } from '../hooks/useStudentAPI';
+import { materialService } from '../services/apiService.jsx';
 
 const CourseDashboard = ({ courseId }) => {
   const router = useRouter();
   const { course, loading: courseLoading, error: courseError } = useCourseDetails(courseId);
   const { sessions, loading: sessionsLoading, error: sessionsError } = useCourseSessions(courseId);
+  const { materials, loading: materialsLoading, error: materialsError } = useCourseMaterials(courseId);
   const [activeTab, setActiveTab] = React.useState('upcoming');
+  const [materialActionError, setMaterialActionError] = React.useState('');
+
+  const handleMaterialAccess = async (material, preview = false) => {
+    setMaterialActionError('');
+    const fileType = (material.file_type || '').toLowerCase();
+    if (fileType === 'link' && material.file_url) {
+      window.open(material.file_url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    try {
+      const downloadName = material.original_name || `${material.title || 'material'}.${fileType || 'pdf'}`;
+      await materialService.downloadMaterial(material.id || material.ID, downloadName, preview);
+    } catch (err) {
+      setMaterialActionError(err?.error || 'Unable to access this material.');
+    }
+  };
 
   // Categorize sessions into upcoming and past
   const categorizedSessions = React.useMemo(() => {
@@ -318,6 +342,104 @@ const CourseDashboard = ({ courseId }) => {
                     <p className="text-gray-600">No past sessions</p>
                   </div>
                 )
+              )}
+            </div>
+
+            {/* Course Materials */}
+            <div className="bg-white rounded-2xl p-6 border border-gray-100">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-xl font-bold text-gray-900">Course Materials</h2>
+                <span className="text-sm text-gray-500">{materials?.length || 0} files</span>
+              </div>
+
+              {materialActionError && (
+                <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+                  {materialActionError}
+                </div>
+              )}
+
+              {materialsLoading ? (
+                <div className="text-center py-8 text-gray-500">Loading course materials...</div>
+              ) : materialsError ? (
+                <div className="text-center py-8 text-red-600 text-sm">{materialsError}</div>
+              ) : materials && materials.length > 0 ? (
+                <div className="space-y-3">
+                  {materials.map((material) => {
+                    const fileType = (material.file_type || 'file').toLowerCase();
+                    const canPreview = fileType === 'pdf' || fileType === 'jpg' || fileType === 'jpeg';
+                    const Icon =
+                      fileType === 'pdf'
+                        ? FileText
+                        : fileType === 'ppt' || fileType === 'pptx'
+                          ? Presentation
+                          : fileType === 'jpg' || fileType === 'jpeg'
+                            ? ImageIcon
+                            : File;
+                    const sizeText =
+                      material.file_size > 0
+                        ? material.file_size < 1024 * 1024
+                          ? `${(material.file_size / 1024).toFixed(1)} KB`
+                          : `${(material.file_size / (1024 * 1024)).toFixed(2)} MB`
+                        : '';
+
+                    return (
+                      <div
+                        key={material.id || material.ID}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors"
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="p-3 bg-blue-100 rounded-lg text-blue-600 shrink-0">
+                            <Icon size={20} />
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="font-medium text-gray-900">
+                                {material.title || material.Title}
+                              </h3>
+                              <span className="text-xs font-semibold uppercase px-2 py-0.5 rounded bg-white border border-gray-200 text-gray-600">
+                                {fileType}
+                              </span>
+                              {sizeText && (
+                                <span className="text-xs text-gray-400">{sizeText}</span>
+                              )}
+                            </div>
+                            {(material.description || material.Description) && (
+                              <p className="text-sm text-gray-600 mt-1">
+                                {material.description || material.Description}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {canPreview && (
+                            <button
+                              onClick={() => handleMaterialAccess(material, true)}
+                              className="px-3 py-2 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 text-sm font-medium flex items-center gap-1.5"
+                            >
+                              <Eye size={15} />
+                              Preview
+                            </button>
+                          )}
+                          <button
+                            onClick={() => handleMaterialAccess(material, false)}
+                            className="px-3 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 text-sm font-medium flex items-center gap-1.5"
+                          >
+                            <Download size={15} />
+                            Download
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="text-center py-10">
+                  <div className="w-14 h-14 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-3">
+                    <FileText size={22} className="text-gray-400" />
+                  </div>
+                  <p className="text-gray-600">No materials uploaded for this course yet</p>
+                </div>
               )}
             </div>
           </div>

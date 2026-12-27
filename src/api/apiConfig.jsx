@@ -65,7 +65,8 @@ export const API_ENDPOINTS = {
 
   // Materials Routes
   MATERIALS: {
-    GET_BY_COURSE: (courseId) => `${API_BASE_URL}/api/students/courses/${courseId}/materials`,
+    GET_BY_COURSE: (courseId) => `${API_BASE_URL}/api/student/courses/${courseId}/materials`,
+    DOWNLOAD: (id) => `${API_BASE_URL}/api/student/materials/${id}/download`,
   },
 
   // Assignment Routes

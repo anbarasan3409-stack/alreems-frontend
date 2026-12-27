@@ -685,6 +685,31 @@ export const materialService = {
     } catch (error) {
       throw handleApiError(error);
     }
+  },
+  downloadMaterial: async (materialId, filename = 'material', preview = false) => {
+    try {
+      const url = preview
+        ? `${API_ENDPOINTS.MATERIALS.DOWNLOAD(materialId)}?preview=1`
+        : API_ENDPOINTS.MATERIALS.DOWNLOAD(materialId);
+      const response = await axios.get(url, {
+        withCredentials: true,
+        responseType: 'blob',
+      });
+      const blobUrl = window.URL.createObjectURL(response.data);
+      if (preview) {
+        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      } else {
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.setAttribute('download', filename || 'material');
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
+      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60000);
+    } catch (error) {
+      throw handleApiError(error);
+    }
   }
 };
 
