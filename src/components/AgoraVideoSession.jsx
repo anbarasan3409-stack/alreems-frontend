@@ -68,6 +68,7 @@ const AgoraVideoSession = ({
   const [resolvedTeacherId, setResolvedTeacherId] = useState(propTeacherId || null);
   const [teacherScreenUid, setTeacherScreenUid] = useState(null);
   const [studentViewMode, setStudentViewMode] = useState('screen'); // 'screen' | 'camera'
+  const mainRemoteVideoRef = useRef(null);
 
   // Whiteboard states
   const [showWhiteboard, setShowWhiteboard] = useState(false);
@@ -861,20 +862,17 @@ Your App ID (${appId}) is configured correctly. The issue is that App Certificat
 
       // Play remote media
       if (mediaType === 'video' && user.videoTrack) {
-        // Use a longer timeout to ensure DOM is ready
+        const isScreenShareUid = Number(user.uid) >= 2000000000 || String(user.uid) === String(teacherScreenUid);
+        const playOptions = { mirror: false, fit: isScreenShareUid ? 'contain' : 'cover' };
         setTimeout(() => {
-          const videoContainer = document.getElementById(`remote-video-${user.uid}`);
-          if (videoContainer) {
-            user.videoTrack.play(videoContainer, { mirror: false });
-          } else {
-            console.warn('Video container not found for user:', user.uid);
-            // Retry after another short delay
-            setTimeout(() => {
-              const retryContainer = document.getElementById(`remote-video-${user.uid}`);
-              if (retryContainer) {
-                user.videoTrack.play(retryContainer, { mirror: false });
-              }
-            }, 500);
+          const mainEl = mainRemoteVideoRef.current;
+          if (mainEl && mainEl.dataset.uid === String(user.uid)) {
+            user.videoTrack.play(mainEl, playOptions);
+            return;
+          }
+          const sidebarContainer = document.getElementById(`sidebar-remote-video-${user.uid}`);
+          if (sidebarContainer) {
+            user.videoTrack.play(sidebarContainer, playOptions);
           }
         }, 200);
       }
@@ -961,6 +959,47 @@ Your App ID (${appId}) is configured correctly. The issue is that App Certificat
       markStudentAttendance();
     }
   }, [isJoined, remoteUsers, userRoles]);
+
+  // Ensure the active main stage video (shared screen or instructor camera) always plays
+  // in the main container—fixes late-joining students and Shared Screen/Camera toggling,
+  // and preserves full aspect ratio ('contain') for shared screens.
+  useEffect(() => {
+    const container = mainRemoteVideoRef.current;
+    if (!container) return;
+
+    const remoteUsersArray = Array.from(remoteUsers.values());
+    const getRole = (u) => {
+      const uid = u.uid;
+      if ((teacherScreenUid && String(uid) === String(teacherScreenUid)) || Number(uid) >= 2000000000) {
+        return 'teacher_screen';
+      }
+      const recorded = userRoles.get(uid) || userRoles.get(Number(uid)) || userRoles.get(String(uid));
+      if (recorded) return recorded;
+      if (resolvedTeacherId && (Number(uid) === Number(resolvedTeacherId) || String(uid) === String(resolvedTeacherId))) {
+        return 'teacher';
+      }
+      return 'teacher';
+    };
+
+    const teacherScreenUser = remoteUsersArray.find(u => getRole(u) === 'teacher_screen' && u.hasVideo);
+    const teacherUser =
+      remoteUsersArray.find(u => getRole(u) === 'teacher') ||
+      remoteUsersArray.find(u => getRole(u) !== 'admin' && getRole(u) !== 'teacher_screen') ||
+      remoteUsersArray[0];
+    const showingScreen = Boolean(teacherScreenUser && studentViewMode === 'screen');
+    const activeMainUser = showingScreen ? teacherScreenUser : teacherUser;
+
+    if (activeMainUser?.hasVideo && activeMainUser.videoTrack) {
+      try {
+        activeMainUser.videoTrack.play(container, {
+          mirror: false,
+          fit: showingScreen ? 'contain' : 'cover',
+        });
+      } catch (e) {
+        console.warn('Error playing main remote video:', e);
+      }
+    }
+  }, [remoteUsers, userRoles, teacherScreenUid, studentViewMode, resolvedTeacherId]);
 
   // Control functions
   const toggleVideo = async () => {
@@ -1356,16 +1395,18 @@ Your App ID (${appId}) is configured correctly. The issue is that App Certificat
                 Students ({remoteUsers.size})
               </h3>
               <div className="space-y-4 max-h-96 overflow-y-auto">
-                {remoteUsers.size === 0 ? (
+                {Array.from(remoteUsers.values()).filter(u => Number(u.uid) < 2000000000 && String(u.uid) !== String(teacherScreenUid)).length === 0 ? (
                   <div className="text-gray-400 text-center py-8">
                     <Users size={32} className="mx-auto mb-2" />
                     <p className="text-sm">Waiting for students to join...</p>
                   </div>
                 ) : (
-                  Array.from(remoteUsers.values()).map((user) => (
+                  Array.from(remoteUsers.values())
+                    .filter(u => Number(u.uid) < 2000000000 && String(u.uid) !== String(teacherScreenUid))
+                    .map((user) => (
                     <div key={user.uid} className="bg-gray-700 rounded-lg overflow-hidden mb-3">
                       <div 
-                        id={`remote-video-${user.uid}`}
+                        id={`sidebar-remote-video-${user.uid}`}
                         className="w-full h-40 bg-gray-900 relative"
                         style={{ minHeight: '160px' }}
                       >
@@ -1452,10 +1493,12 @@ Your App ID (${appId}) is configured correctly. The issue is that App Certificat
               const activeMainUser = showingScreen ? teacherScreenUser : teacherUser;
 
               return activeMainUser ? (
-                <div className="w-full h-full relative bg-gray-900">
+                <div className="w-full h-full relative bg-black">
                   <div 
-                    id={`remote-video-${activeMainUser.uid}`}
-                    className="w-full h-full bg-gray-900 relative"
+                    ref={mainRemoteVideoRef}
+                    data-uid={String(activeMainUser.uid)}
+                    id={`main-remote-video-${activeMainUser.uid}`}
+                    className="w-full h-full bg-black relative"
                   >
                     {!activeMainUser.hasVideo && (
                       <div className="absolute inset-0 flex items-center justify-center text-gray-400">
