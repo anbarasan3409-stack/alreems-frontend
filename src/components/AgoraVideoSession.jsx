@@ -999,7 +999,7 @@ Your App ID (${appId}) is configured correctly. The issue is that App Certificat
         console.warn('Error playing main remote video:', e);
       }
     }
-  }, [remoteUsers, userRoles, teacherScreenUid, studentViewMode, resolvedTeacherId]);
+  }, [isLoading, isJoined, remoteUsers, userRoles, teacherScreenUid, studentViewMode, resolvedTeacherId]);
 
   // Control functions
   const toggleVideo = async () => {
