@@ -66,6 +66,8 @@ const AgoraVideoSession = ({
   const [userRoles, setUserRoles] = useState(new Map());
   const [resolvedTeacherName, setResolvedTeacherName] = useState(propTeacherName || '');
   const [resolvedTeacherId, setResolvedTeacherId] = useState(propTeacherId || null);
+  const [teacherScreenUid, setTeacherScreenUid] = useState(null);
+  const [studentViewMode, setStudentViewMode] = useState('screen'); // 'screen' | 'camera'
 
   // Whiteboard states
   const [showWhiteboard, setShowWhiteboard] = useState(false);
@@ -512,6 +514,20 @@ const AgoraVideoSession = ({
             });
             if (chatToastTimerRef.current) clearTimeout(chatToastTimerRef.current);
             chatToastTimerRef.current = setTimeout(() => setChatToast(null), 4000);
+          } else if (msg.type === 'teacher_screen_share') {
+            if (msg.active && msg.uid) {
+              setTeacherScreenUid(msg.uid);
+              setStudentViewMode('screen');
+              setUserRoles(prev => {
+                const next = new Map(prev);
+                next.set(msg.uid, 'teacher_screen');
+                next.set(Number(msg.uid), 'teacher_screen');
+                next.set(String(msg.uid), 'teacher_screen');
+                return next;
+              });
+            } else {
+              setTeacherScreenUid(null);
+            }
           } else if (msg.type === 'screen_share_toggle') {
             const enabled = Boolean(msg.enabled);
             setGlobalScreenShareAllowed(enabled);
@@ -1415,6 +1431,12 @@ Your App ID (${appId}) is configured correctly. The issue is that App Certificat
               const remoteUsersArray = Array.from(remoteUsers.values());
               const getRoleForUser = (user) => {
                 const uid = user.uid;
+                if (
+                  (teacherScreenUid && String(uid) === String(teacherScreenUid)) ||
+                  Number(uid) >= 2000000000
+                ) {
+                  return 'teacher_screen';
+                }
                 const recorded = userRoles.get(uid) || userRoles.get(Number(uid)) || userRoles.get(String(uid));
                 if (recorded) return recorded;
                 if (resolvedTeacherId && (Number(uid) === Number(resolvedTeacherId) || String(uid) === String(resolvedTeacherId))) {
@@ -1423,16 +1445,19 @@ Your App ID (${appId}) is configured correctly. The issue is that App Certificat
                 return 'teacher';
               };
               
-              const teacherUser = remoteUsersArray.find(u => getRoleForUser(u) === 'teacher') || remoteUsersArray.find(u => getRoleForUser(u) !== 'admin') || remoteUsersArray[0];
+              const teacherScreenUser = remoteUsersArray.find(u => getRoleForUser(u) === 'teacher_screen' && u.hasVideo);
+              const teacherUser = remoteUsersArray.find(u => getRoleForUser(u) === 'teacher') || remoteUsersArray.find(u => getRoleForUser(u) !== 'admin' && getRoleForUser(u) !== 'teacher_screen') || remoteUsersArray[0];
               const adminUsers = remoteUsersArray.filter(u => getRoleForUser(u) === 'admin' && u.uid !== teacherUser?.uid);
+              const showingScreen = Boolean(teacherScreenUser && studentViewMode === 'screen');
+              const activeMainUser = showingScreen ? teacherScreenUser : teacherUser;
 
-              return teacherUser ? (
+              return activeMainUser ? (
                 <div className="w-full h-full relative bg-gray-900">
                   <div 
-                    id={`remote-video-${teacherUser.uid}`}
+                    id={`remote-video-${activeMainUser.uid}`}
                     className="w-full h-full bg-gray-900 relative"
                   >
-                    {!teacherUser.hasVideo && (
+                    {!activeMainUser.hasVideo && (
                       <div className="absolute inset-0 flex items-center justify-center text-gray-400">
                         <div className="text-center">
                           <Users size={64} className="mx-auto mb-3" />
@@ -1444,18 +1469,44 @@ Your App ID (${appId}) is configured correctly. The issue is that App Certificat
                     )}
                   </div>
                   <div className="absolute top-4 left-4 bg-black bg-opacity-70 text-white px-3 py-1.5 rounded-lg text-xs md:text-sm z-10">
-                    <p className="font-semibold">{resolvedTeacherName ? `${resolvedTeacherName} (Instructor)` : 'Instructor'}</p>
+                    <p className="font-semibold">
+                      {showingScreen
+                        ? `${resolvedTeacherName ? `${resolvedTeacherName}'s Screen` : "Instructor's Screen"}`
+                        : `${resolvedTeacherName ? `${resolvedTeacherName} (Instructor)` : 'Instructor'}`}
+                    </p>
                     <div className="flex items-center gap-3 mt-1 text-xs">
                       <div className="flex items-center gap-1">
-                        <div className={`w-2 h-2 rounded-full ${teacherUser.hasAudio ? 'bg-green-400' : 'bg-red-400'}`}></div>
-                        <span>{teacherUser.hasAudio ? 'Audio' : 'Muted'}</span>
+                        <div className={`w-2 h-2 rounded-full ${teacherUser?.hasAudio ? 'bg-green-400' : 'bg-red-400'}`}></div>
+                        <span>{teacherUser?.hasAudio ? 'Audio' : 'Muted'}</span>
                       </div>
                       <div className="flex items-center gap-1">
-                        <div className={`w-2 h-2 rounded-full ${teacherUser.hasVideo ? 'bg-green-400' : 'bg-red-400'}`}></div>
-                        <span>{teacherUser.hasVideo ? 'Video' : 'No video'}</span>
+                        <div className={`w-2 h-2 rounded-full ${activeMainUser.hasVideo ? 'bg-green-400' : 'bg-red-400'}`}></div>
+                        <span>{showingScreen ? 'Screen Live' : activeMainUser.hasVideo ? 'Video' : 'No video'}</span>
                       </div>
                     </div>
                   </div>
+
+                  {/* Toggle between Instructor Shared Screen and Instructor Camera when screen share is active */}
+                  {teacherScreenUser && teacherUser && (
+                    <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 bg-black/70 backdrop-blur-md p-1 rounded-xl border border-white/15">
+                      <button
+                        onClick={() => setStudentViewMode('screen')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                          showingScreen ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'
+                        }`}
+                      >
+                        Shared Screen
+                      </button>
+                      <button
+                        onClick={() => setStudentViewMode('camera')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                          !showingScreen ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'
+                        }`}
+                      >
+                        Instructor Camera
+                      </button>
+                    </div>
+                  )}
 
                   {/* If Admin is present, show small observer badge in top-right */}
                   {adminUsers.length > 0 && (
